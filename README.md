@@ -78,7 +78,8 @@ gpu-rent providers                               # Show configured providers
 gpu-rent list [filter] [--all] [--json]          # Live available GPUs sorted by $/hr
 gpu-rent list --include-serverless               # Include Modal serverless catalog
 gpu-rent list --provider lambda rtx              # Filter by provider and GPU name
-gpu-rent ps                                      # Show running instances
+gpu-rent ps                                      # Show all running GPUs across all configured providers (+ $/hr burn)
+gpu-rent running [--provider lambda] [--json]    # Alias for `ps` (`status` / `active` also work)
 gpu-rent up <gpu> [--name NAME] [--region REG]   # Rent a GPU and wait until SSH works
 gpu-rent up modal:L4 --cmd "nvidia-smi"          # Run a one-shot job on Modal
 gpu-rent ssh <name|id> [-- CMD...]               # SSH in or run a command

@@ -50,6 +50,20 @@ class TestGpuRent(unittest.TestCase):
             self.assertEqual(regs, ["us-south-2"])
             self.assertAlmostEqual(price, 0.69)
 
+    def test_fetch_all_running_aggregates_configured_providers(self):
+        lam = [{"provider": "lambda", "name": "box1", "id": "l1", "status": "active", "type": "gpu_1x_rtx6000", "price": 0.69, "ip": "1.2.3.4", "region": "us-south-2"}]
+        rp = [{"provider": "runpod", "name": "pod1", "id": "r1", "status": "running", "type": "RTX 4090", "price": 0.44, "ip": "5.6.7.8", "region": "US"}]
+        with mock.patch.object(cli, "read_lambda_key", return_value="k1"), \
+             mock.patch.object(cli, "read_runpod_key", return_value="k2"), \
+             mock.patch.object(cli, "read_vast_key", return_value=None), \
+             mock.patch.object(cli, "has_modal", return_value=False), \
+             mock.patch.object(cli, "fetch_lambda_running", return_value=lam), \
+             mock.patch.object(cli, "fetch_runpod_running", return_value=rp):
+            rows, checked = cli.fetch_all_running()
+            self.assertEqual(checked, ["lambda", "runpod"])
+            self.assertEqual(len(rows), 2)
+            self.assertAlmostEqual(sum(r["price"] for r in rows), 1.13)
+
 
 if __name__ == "__main__":
     unittest.main()

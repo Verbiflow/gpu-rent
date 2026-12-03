@@ -36,9 +36,10 @@ Provider-agnostic CLI (`Verbiflow/gpu-rent`) for checking **live** GPU capacity,
    gpu-rent up modal:L4 --cmd "nvidia-smi"
    ```
 
-4. **Check running GPUs, copy files, and run commands by name:**
+4. **Check all currently running GPUs (and $/hr burn) across every configured provider, copy files, and run commands by name:**
    ```bash
-   gpu-rent ps
+   gpu-rent ps                                  # or: gpu-rent running (checks Lambda, RunPod, Vast, Modal)
+   gpu-rent running --json                      # machine-readable list + hourly_burn_usd
    gpu-rent scp ./local_dir my-job:/tmp/work
    gpu-rent ssh my-job -- "nvidia-smi"
    gpu-rent ssh my-job -L 8801:localhost:8801   # port forward

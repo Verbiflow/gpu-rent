@@ -405,28 +405,187 @@ def get_lambda_instances() -> list[dict]:
     return lambda_req("GET", "/instances").get("data", [])
 
 
+def fetch_lambda_running() -> list[dict]:
+    rows = []
+    for i in get_lambda_instances():
+        it = i.get("instance_type") or {}
+        rows.append({
+            "provider": "lambda",
+            "name": i.get("name") or "-",
+            "id": i["id"],
+            "status": i.get("status") or "unknown",
+            "type": it.get("name") or "-",
+            "price": (it.get("price_cents_per_hour") or 0) / 100.0,
+            "ip": i.get("ip") or "-",
+            "region": (i.get("region") or {}).get("name") or "-",
+        })
+    return rows
+
+
+def fetch_runpod_running() -> list[dict]:
+    key = read_runpod_key()
+    if not key:
+        return []
+    query = """
+    query Myself {
+      myself {
+        pods {
+          id
+          name
+          desiredStatus
+          costPerHr
+          machine { gpuDisplayName location }
+          runtime {
+            uptimeInSeconds
+            ports { ip isIpPublic privatePort publicPort }
+          }
+        }
+      }
+    }
+    """
+    resp = http_json("POST", f"{RUNPOD_API}?api_key={urllib.parse.quote(key)}", body={"query": query})
+    pods = ((resp.get("data") or {}).get("myself") or {}).get("pods") or []
+    rows = []
+    for pod in pods:
+        status = (pod.get("desiredStatus") or "unknown").lower()
+        rt = pod.get("runtime") or {}
+        ip = "-"
+        for pt in rt.get("ports") or []:
+            if pt.get("isIpPublic") and pt.get("ip"):
+                ip = pt["ip"]
+                break
+        mach = pod.get("machine") or {}
+        rows.append({
+            "provider": "runpod",
+            "name": pod.get("name") or "-",
+            "id": pod["id"],
+            "status": status,
+            "type": mach.get("gpuDisplayName") or "pod",
+            "price": float(pod.get("costPerHr") or 0.0),
+            "ip": ip,
+            "region": mach.get("location") or "-",
+        })
+    return rows
+
+
+def fetch_vast_running() -> list[dict]:
+    key = read_vast_key()
+    if not key:
+        return []
+    resp = http_json("GET", f"{VAST_API}/instances/", headers={"Authorization": f"Bearer {key}"})
+    rows = []
+    for inst in resp.get("instances") or []:
+        rows.append({
+            "provider": "vast",
+            "name": inst.get("label") or f"vast-{inst.get('id')}",
+            "id": str(inst.get("id")),
+            "status": inst.get("actual_status") or inst.get("cur_state") or "unknown",
+            "type": f"{inst.get('num_gpus', 1)}x {inst.get('gpu_name') or 'GPU'}",
+            "price": float(inst.get("dph_total") or 0.0),
+            "ip": inst.get("public_ipaddr") or inst.get("ssh_host") or "-",
+            "region": inst.get("geolocation") or "-",
+        })
+    return rows
+
+
+def fetch_modal_running() -> list[dict]:
+    if not has_modal():
+        return []
+    p = subprocess.run(["modal", "container", "list", "--json"], capture_output=True, text=True)
+    if p.returncode == 0 and p.stdout.strip().startswith("["):
+        try:
+            items = json.loads(p.stdout)
+            rows = []
+            for c in items:
+                rows.append({
+                    "provider": "modal",
+                    "name": c.get("App Name") or c.get("app_name") or "-",
+                    "id": c.get("Container ID") or c.get("container_id") or "-",
+                    "status": "running",
+                    "type": "modal-container",
+                    "price": 0.0,
+                    "ip": "-",
+                    "region": "serverless",
+                })
+            return rows
+        except json.JSONDecodeError:
+            pass
+    p = subprocess.run(["modal", "container", "list"], capture_output=True, text=True)
+    if p.returncode != 0 or "Active Containers in environment: None" in p.stdout:
+        return []
+    rows = []
+    for line in p.stdout.splitlines():
+        if "ta-" in line or "c-" in line:
+            parts = [x.strip() for x in line.split("│") if x.strip()]
+            if len(parts) >= 2:
+                rows.append({
+                    "provider": "modal",
+                    "name": parts[1],
+                    "id": parts[0],
+                    "status": "running",
+                    "type": "modal-container",
+                    "price": 0.0,
+                    "ip": "-",
+                    "region": "serverless",
+                })
+    return rows
+
+
+def fetch_all_running(provider: str | None = None) -> tuple[list[dict], list[str]]:
+    """Query every configured provider for currently running GPU instances."""
+    rows: list[dict] = []
+    checked: list[str] = []
+    fetchers = [
+        ("lambda", bool(read_lambda_key()), fetch_lambda_running),
+        ("runpod", bool(read_runpod_key()), fetch_runpod_running),
+        ("vast", bool(read_vast_key()), fetch_vast_running),
+        ("modal", has_modal(), fetch_modal_running),
+    ]
+    for name, configured, fn in fetchers:
+        if provider and provider != name:
+            continue
+        if not configured:
+            continue
+        checked.append(name)
+        try:
+            rows.extend(fn())
+        except SystemExit as e:
+            print(f"warning: failed to query {name}: {e}", file=sys.stderr)
+    return rows, checked
+
+
 def cmd_ps(args) -> None:
-    insts = get_lambda_instances()
+    provider = getattr(args, "provider", None)
+    rows, checked = fetch_all_running(provider=provider)
+    active = [r for r in rows if r["status"] not in ("terminated", "terminating", "exited", "stopped")]
+    total_hr = sum(r["price"] for r in active)
+
     if args.json:
-        print(json.dumps(insts, indent=2))
+        print(json.dumps({
+            "checked_providers": checked,
+            "running": rows,
+            "active_count": len(active),
+            "hourly_burn_usd": round(total_hr, 4),
+        }, indent=2))
         return
-    if not insts:
-        print("No running Lambda GPU instances.")
-    else:
-        print(f"{'NAME':<20} {'ID':<12} {'STATUS':<10} {'TYPE':<22} {'$/HR':>6}  {'IP':<16} {'REGION'}")
-        print("-" * 102)
-        for i in insts:
-            name = i.get("name") or "-"
-            it = i["instance_type"]
-            price = it["price_cents_per_hour"] / 100.0
-            ip = i.get("ip") or "-"
-            reg = i["region"]["name"]
-            print(f"{name:<20} {i['id'][:12]:<12} {i['status']:<10} {it['name']:<22} ${price:5.2f}  {ip:<16} {reg}")
-    if has_modal():
-        out = subprocess.run(["modal", "container", "list"], capture_output=True, text=True)
-        if "Active Containers in environment: None" not in out.stdout and out.stdout.strip():
-            print("\nModal running containers:")
-            print(out.stdout.strip())
+
+    if not checked:
+        print("No GPU providers configured. Run: gpu-rent setup --provider lambda --apikey <KEY>")
+        return
+
+    if not rows:
+        print(f"No running GPUs (checked: {', '.join(checked)}). Hourly burn: $0.00/hr")
+        return
+
+    print(f"{'PROVIDER':<8} {'NAME':<18} {'ID':<12} {'STATUS':<11} {'TYPE':<22} {'$/HR':>6}  {'IP':<16} {'REGION'}")
+    print("-" * 112)
+    for r in rows:
+        price_str = f"${r['price']:5.2f}" if r["price"] > 0 else "   -  "
+        print(
+            f"{r['provider']:<8} {r['name'][:18]:<18} {r['id'][:12]:<12} {r['status'][:11]:<11} "
+            f"{r['type'][:22]:<22} {price_str:>6}  {r['ip']:<16} {r['region']}"
+        )
+    print(f"\nChecked: {', '.join(checked)}  |  Active: {len(active)}  |  Burn: ${total_hr:.2f}/hr")
 
 
 def resolve_lambda_instance(target: str) -> dict:
@@ -661,7 +820,8 @@ def main() -> None:
     p_list.add_argument("--json", action="store_true")
     p_list.set_defaults(func=cmd_list)
 
-    p_ps = sub.add_parser("ps", aliases=["status"], help="Show running GPUs")
+    p_ps = sub.add_parser("ps", aliases=["status", "running", "active"], help="Check all currently running GPUs across all configured providers (+ $/hr burn)")
+    p_ps.add_argument("--provider", choices=["lambda", "runpod", "vast", "modal"], default=None, help="Filter to a single provider")
     p_ps.add_argument("--json", action="store_true")
     p_ps.set_defaults(func=cmd_ps)
 
