@@ -1,6 +1,6 @@
 ---
 name: gpu-rent
-description: Rent, list live availability, SSH/SCP into, and terminate cloud GPUs across Lambda Cloud, RunPod, Vast.ai, and Modal using the gpu-rent CLI. Use whenever you need a cloud GPU for training, Isaac Sim, rendering, or inference.
+description: Rent, list live availability, SSH/SCP into, and terminate cloud GPUs across Lambda Cloud, RunPod, Vast.ai, and Modal using the gpu-rent CLI. Use whenever you need a cloud GPU for training, rendering, or inference.
 ---
 
 # gpu-rent
@@ -56,4 +56,3 @@ Provider-agnostic CLI (`Verbiflow/gpu-rent`) for checking **live** GPU capacity,
 - **Never leave a rented GPU running idle.** Pull outputs locally first, run `gpu-rent down <name>`, and confirm via `gpu-rent ps` before wrapping up.
 - **Check `gpu-rent ps` first** before renting a new GPU in case another job is already running (don't accidentally kill a peer's GPU).
 - **Never commit API keys or paste them into repo files.** Always configure keys via `gpu-rent setup` or environment variables (`LAMBDA_API_KEY`, `RUNPOD_API_KEY`, `VAST_API_KEY`).
-- For **Isaac Sim / Vulkan / OpenGL on Lambda**: Lambda images omit `libnvidia-gl` matching the driver — install the exact `libnvidia-gl-<ver>-server=<version>` matching `nvidia-utils-*` and regenerate `/var/run/cdi/nvidia.yaml` before launching Docker containers.
