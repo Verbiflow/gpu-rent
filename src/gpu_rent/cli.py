@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import getpass
 import json
 import os
 import shutil
@@ -24,6 +25,7 @@ from pathlib import Path
 from . import __version__
 
 STATE_DIR = Path.home() / ".config" / "gpu-rent"
+CREDS_FILE = STATE_DIR / "credentials.json"
 DEFAULT_SSH_KEY = Path(os.environ.get("GPU_RENT_SSH_KEY", str(Path.home() / ".ssh" / "id_ed25519")))
 USER_AGENT = f"gpu-rent/{__version__}"
 
@@ -93,10 +95,28 @@ def http_json(
         die(f"{method} {url} network error: {e.reason}")
 
 
-# ------------------------------------------------------------------ credential discovery (never hardcoded)
+# ------------------------------------------------------------------ credential storage & discovery (never hardcoded)
+def load_creds() -> dict:
+    if CREDS_FILE.exists():
+        try:
+            return json.loads(CREDS_FILE.read_text())
+        except Exception:
+            return {}
+    return {}
+
+
+def save_creds(creds: dict) -> None:
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    os.chmod(STATE_DIR, 0o700)
+    CREDS_FILE.write_text(json.dumps(creds, indent=2) + "\n")
+    os.chmod(CREDS_FILE, 0o600)
+
+
 def read_lambda_key() -> str | None:
     if os.environ.get("LAMBDA_API_KEY"):
         return os.environ["LAMBDA_API_KEY"].strip()
+    if load_creds().get("lambda", {}).get("api_key"):
+        return load_creds()["lambda"]["api_key"].strip()
     p = Path.home() / ".lambda_api_key"
     return p.read_text().strip() if p.exists() else None
 
@@ -104,6 +124,8 @@ def read_lambda_key() -> str | None:
 def read_runpod_key() -> str | None:
     if os.environ.get("RUNPOD_API_KEY"):
         return os.environ["RUNPOD_API_KEY"].strip()
+    if load_creds().get("runpod", {}).get("api_key"):
+        return load_creds()["runpod"]["api_key"].strip()
     p = Path.home() / ".runpod" / "config.toml"
     if p.exists():
         for line in p.read_text().splitlines():
@@ -115,6 +137,8 @@ def read_runpod_key() -> str | None:
 def read_vast_key() -> str | None:
     if os.environ.get("VAST_API_KEY"):
         return os.environ["VAST_API_KEY"].strip()
+    if load_creds().get("vast", {}).get("api_key"):
+        return load_creds()["vast"]["api_key"].strip()
     for p in (Path.home() / ".vast_api_key", Path.home() / ".config" / "vastai" / "vast_api_key"):
         if p.exists():
             return p.read_text().strip()
@@ -128,6 +152,47 @@ def has_modal() -> bool:
     )
 
 
+def cmd_setup(args) -> None:
+    provider = args.provider.lower()
+    if provider == "modal":
+        if not shutil.which("modal"):
+            die("Install modal CLI first: uv tool install modal (or pip install modal)")
+        if args.token_id and args.token_secret:
+            rc = subprocess.call(["modal", "token", "set", "--token-id", args.token_id, "--token-secret", args.token_secret])
+            sys.exit(rc)
+        print("Running 'modal token new'...")
+        sys.exit(subprocess.call(["modal", "token", "new"]))
+
+    api_key = args.apikey
+    if not api_key:
+        if not sys.stdin.isatty():
+            die(f"Pass --apikey <KEY> (or run interactively to be prompted)")
+        api_key = getpass.getpass(f"Enter {provider} API key: ").strip()
+    if not api_key:
+        die("Empty API key.")
+
+    creds = load_creds()
+    entry = creds.get(provider, {})
+    entry["api_key"] = api_key
+    if args.ssh_key:
+        entry["ssh_key"] = args.ssh_key
+    creds[provider] = entry
+    save_creds(creds)
+    print(f"Saved {provider} credentials to {CREDS_FILE} (chmod 600).")
+
+    if not args.no_verify:
+        print(f"Verifying {provider} connection...", flush=True)
+        if provider == "lambda":
+            rows = fetch_lambda_live(show_all=False)
+            print(f"OK — Lambda Cloud connected ({len(rows)} GPU types with live capacity right now).")
+        elif provider == "runpod":
+            rows = fetch_runpod_live(show_all=False)
+            print(f"OK — RunPod connected ({len(rows)} GPU types with live stock right now).")
+        elif provider == "vast":
+            rows = fetch_vast_live()
+            print(f"OK — Vast.ai connected ({len(rows)} GPU types with live offers right now).")
+
+
 def lambda_req(method: str, path: str, body: dict | None = None) -> dict:
     key = read_lambda_key()
     if not key:
@@ -137,8 +202,8 @@ def lambda_req(method: str, path: str, body: dict | None = None) -> dict:
 
 
 def detect_lambda_ssh_key() -> str:
-    """Pick the Lambda SSH key whose public key matches the local ~/.ssh/id_ed25519.pub (or GPU_RENT_LAMBDA_KEY)."""
-    explicit = os.environ.get("GPU_RENT_LAMBDA_KEY")
+    """Pick the Lambda SSH key whose public key matches the local ~/.ssh/id_ed25519.pub (or configured key)."""
+    explicit = os.environ.get("GPU_RENT_LAMBDA_KEY") or load_creds().get("lambda", {}).get("ssh_key")
     keys = lambda_req("GET", "/ssh-keys").get("data", [])
     if not keys:
         die("No SSH keys registered in Lambda Cloud. Add one at https://cloud.lambdalabs.com/ssh-keys")
@@ -575,6 +640,15 @@ def main() -> None:
     )
     p.add_argument("--version", action="version", version=f"gpu-rent {__version__}")
     sub = p.add_subparsers(dest="subcmd", required=True)
+
+    p_setup = sub.add_parser("setup", aliases=["auth", "login"], help="Add/save API key for a GPU provider")
+    p_setup.add_argument("--provider", "-p", required=True, choices=["lambda", "runpod", "vast", "modal"], help="Provider name")
+    p_setup.add_argument("--apikey", "--api-key", "-k", dest="apikey", help="API key (omit to enter hidden prompt)")
+    p_setup.add_argument("--ssh-key", help="Optional SSH key name on provider (e.g. Lambda)")
+    p_setup.add_argument("--token-id", help="Modal token ID (Modal only)")
+    p_setup.add_argument("--token-secret", help="Modal token secret (Modal only)")
+    p_setup.add_argument("--no-verify", action="store_true", help="Skip live connection test after saving")
+    p_setup.set_defaults(func=cmd_setup)
 
     p_prov = sub.add_parser("providers", help="Show configured GPU providers and credential sources")
     p_prov.set_defaults(func=cmd_providers)

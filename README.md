@@ -41,13 +41,24 @@ pip install -e .
 
 ## Setup credentials
 
-`gpu-rent` never stores keys in the repo — it auto-discovers whichever providers you already have configured:
+Add any provider with one command (stored locally in `~/.config/gpu-rent/credentials.json` with `chmod 600` and verified immediately):
+
+```bash
+gpu-rent setup --provider lambda --apikey <YOUR_KEY>
+gpu-rent setup --provider runpod --apikey <YOUR_KEY>
+gpu-rent setup --provider vast   --apikey <YOUR_KEY>
+gpu-rent setup --provider modal                      # runs modal token new
+```
+
+Omit `--apikey` to enter the key at a hidden prompt so it stays out of shell history.
+
+`gpu-rent` also auto-discovers existing environment variables and standard provider files:
 
 | Provider | Env var | Or local file |
 |---|---|---|
-| Lambda Cloud | `LAMBDA_API_KEY` | `~/.lambda_api_key` |
-| RunPod | `RUNPOD_API_KEY` | `~/.runpod/config.toml` |
-| Vast.ai | `VAST_API_KEY` | `~/.vast_api_key` |
+| Lambda Cloud | `LAMBDA_API_KEY` | `~/.config/gpu-rent/credentials.json` or `~/.lambda_api_key` |
+| RunPod | `RUNPOD_API_KEY` | `~/.config/gpu-rent/credentials.json` or `~/.runpod/config.toml` |
+| Vast.ai | `VAST_API_KEY` | `~/.config/gpu-rent/credentials.json` or `~/.vast_api_key` |
 | Modal | `MODAL_TOKEN_ID` + `MODAL_TOKEN_SECRET` | `~/.modal.toml` (via `modal token new`) |
 
 Check what is detected:
