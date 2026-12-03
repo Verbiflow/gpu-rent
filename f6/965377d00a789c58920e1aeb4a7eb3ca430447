@@ -1,0 +1,27 @@
+README.md
+  s_febf4937e8b424::t_503eee521beb91 81-82
+tests/test_cli.py
+  s_febf4937e8b424::t_ac50fc9df93219 53-66
+src/gpu_rent/cli.py
+  s_febf4937e8b424::t_5b418351bd4ff4 408-556,558-559,562,564-569,571-588
+  s_febf4937e8b424::t_dc1fe01cc03b02 823-824
+  s_febf4937e8b424::t_48af0052cc2433 560-561
+skill/SKILL.md
+  s_febf4937e8b424::t_66a9b98d0f6813 39,41-42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "f6965377d00a789c58920e1aeb4a7eb3ca430447",
+  "prompts": {},
+  "sessions": {
+    "s_febf4937e8b424": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "295ca011-6733-4959-b9cb-9beca1ef2e85",
+        "model": "gemini-4-neon"
+      },
+      "human_author": "Rishi Mahadevan <rishimahadevan@gmail.com>"
+    }
+  }
+}
