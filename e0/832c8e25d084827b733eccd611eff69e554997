@@ -1,0 +1,19 @@
+skill/SKILL.md
+  s_febf4937e8b424::t_1e263970e8ef33 1-59
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "e0832c8e25d084827b733eccd611eff69e554997",
+  "prompts": {},
+  "sessions": {
+    "s_febf4937e8b424": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "295ca011-6733-4959-b9cb-9beca1ef2e85",
+        "model": "gemini-4-neon"
+      },
+      "human_author": "Rishi Mahadevan <rishimahadevan@gmail.com>"
+    }
+  }
+}
