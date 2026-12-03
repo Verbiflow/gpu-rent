@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.venv/
+.pytest_cache/
+.env
+.env.*
+*.pem
+*.key
+.lambda_api_key
+.modal.toml
+.vast_api_key
+.runpod/
+.DS_Store

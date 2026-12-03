@@ -1,0 +1,32 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "gpu-rent"
+version = "0.1.0"
+description = "Dead-simple CLI to list, rent, SSH, copy files, and terminate cloud GPUs across Lambda Cloud and Modal"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [{ name = "Verbiflow" }]
+keywords = ["gpu", "cloud", "lambda", "modal", "cli", "ssh", "mlops"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Topic :: System :: Systems Administration",
+]
+dependencies = []
+
+[project.scripts]
+gpu-rent = "gpu_rent.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/Verbiflow/gpu-rent"
+Repository = "https://github.com/Verbiflow/gpu-rent"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/gpu_rent"]
